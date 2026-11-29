@@ -170,6 +170,7 @@ input[type=color]::-moz-color-swatch{border:0}
 .xe summary::-webkit-details-marker{display:none}
 .xe summary span{color:var(--mu);font-weight:400;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .xe[open] summary{border-bottom:1px solid var(--ln)}
+.cdd{border:1px solid var(--ln);border-radius:14px;background:#ffffff06}.cdd summary{padding:12px 14px;font-weight:600;cursor:pointer;display:flex;gap:10px;align-items:center;list-style:none}.cdd summary::-webkit-details-marker{display:none}.cdd summary span{color:var(--mu);font-weight:400;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cdd[open] summary{border-bottom:1px solid var(--ln)}
 .xb{display:grid;gap:8px;padding:12px}
 .btns.mb{position:sticky;z-index:5;bottom:0;margin:6px -22px -22px;padding:12px 22px 22px;background:var(--cd);border-top:1px solid var(--ln)}
 /* kartu gaya baru */
@@ -592,7 +593,7 @@ function detail(a){
 <h1>${esc(a.title)}</h1>
 <div class="chips" id="chips"><span class="chip">${catName(a.category)}</span><span class="chip">${qualsOf(a).map(esc).join(' • ')}</span></div>
 <div class="syn" id="syn" hidden><h3>Sinopsis</h3><p></p></div>
-<a class="b1 mt" href="${wl(a)}">${ic('play',18)} ${h&&p<95?'Lanjutkan':'Tonton'}</a></div>
+<a class="b1 mt" href="${wl(a)}">${ic('play',18)} ${h&&p<95?'Lanjutkan':'Tonton'}</a><button type="button" class="b2 mt" data-dl="${esc(a.id)}:-1:0" style="width:100%;justify-content:center">${ic('dl',18)} Unduh</button></div>
 ${h?`<div class="pcard"><b>Progres menonton</b><div class="pg"><i style="width:${p}%"></i></div><small>${ft(h.t)} / ${ft(h.d)} · ${p}%</small></div>`:''}
 <h2>Pilih kualitas</h2><div class="eps">${a.sources.map((s,i)=>`<a class="b2" href="#/watch/${encodeURIComponent(a.id)}/${i}">${esc(s.res||'Putar')}</a>`).join('')}</div>
 ${related(a)}`}
@@ -653,7 +654,7 @@ function epItem(a,e){
  const h=hist.find(x=>x.id===a.id&&x.ep===e.no),p=h&&h.d?Math.min(100,h.t/h.d*100):0,
   t=!h?'Belum ditonton':p>95?'Selesai ✓':ft(h.t)+' / '+ft(h.d),
   d=h&&h.d?Math.max(1,Math.round(h.d/60))+'m':'';
- return`<a class="hi" href="${wl(a,e.no)}"><div class="et" style="--h:${hue(a.title)}">${e.thumb?`<img src="${esc(e.thumb)}" loading="lazy" alt="" onerror="this.remove()">`:''}<span class="en">Ep ${e.no}</span><span class="du" data-u="${esc(e.sources[0].url)}">${d}</span></div><div class="hm"><b>${esc(e.title||'Episode '+e.no)}</b><small>${t}</small>${h&&p<=95?`<div class="pg"><i style="width:${p}%"></i></div>`:''}</div><button class="ib" data-dl="${esc(a.id)}:${e.sources.length-1}:${e.no}">${ic('dl')}</button></a>`}
+ return`<a class="hi" href="${wl(a,e.no)}"><div class="et" style="--h:${hue(a.title)}">${e.thumb?`<img src="${esc(e.thumb)}" loading="lazy" alt="" onerror="this.remove()">`:''}<span class="en">Ep ${e.no}</span><span class="du" data-u="${esc(e.sources[0].url)}">${d}</span></div><div class="hm"><b>${esc(e.title||'Episode '+e.no)}</b><small>${t}</small>${h&&p<=95?`<div class="pg"><i style="width:${p}%"></i></div>`:''}</div><button class="ib" data-dl="${esc(a.id)}:-1:${e.no}">${ic('dl')}</button></a>`}
 function epList(a){
  let L=[...a.episodes].sort((x,y)=>ES.asc?x.no-y.no:y.no-x.no);const q=ES.q.trim().toLowerCase();
  if(q)L=L.filter(e=>String(e.no).includes(q)||(e.title||'').toLowerCase().includes(q));
@@ -1301,12 +1302,40 @@ function saveNow(){
  const i=hist.findIndex(x=>x.id===a.id&&x.ep===(ep||0));if(i>=0)hist.splice(i,1);hist.unshift({id:a.id,ep:ep||0,t:row.position,d:row.duration});
  api('watch_history?on_conflict=username,film_id,episode',{method:'POST',keepalive:true,headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify(row)}).catch(()=>{});
 }
+function dlPick(a,ep){
+ const E=ep?a.episodes.find(e=>e.no===ep):null,src=E?E.sources:a.sources;if(!src||!src.length)return;
+ const d=document.createElement('div');d.className='md';
+ d.innerHTML=`<div><h2 style="margin:0">Unduh${ep?' Episode '+ep:''}</h2><p class="mu" style="font-size:13px">${esc(a.title)}. Pilih resolusi yang ingin diunduh.</p><div class="list">${src.map((s,i)=>`<button type="button" class="hi" data-i="${i}" style="width:100%;text-align:left"><div class="hm"><b>${esc(s.res||'Video')}</b><small>${resNum(s.res)>=1080?'Kualitas tinggi, file besar':resNum(s.res)>=720?'Seimbang':'Hemat kuota'}</small></div>${ic('dl',20)}</button>`).join('')}</div><div class="btns mb"><button type="button" class="b2" id="dlx">Batal</button></div></div>`;
+ document.body.append(d);
+ d.onclick=e=>{const t=e.target;if(t===d||t.closest('#dlx'))return d.remove();const b=t.closest('[data-i]');if(b){d.remove();download(a,+b.dataset.i,ep)}}
+}
+let DLB=0;
 async function download(a,i,ep){
+ if(i<0)return dlPick(a,ep);
  const E=ep?a.episodes.find(e=>e.no===ep):null,s=(E?E.sources:a.sources)[i];if(!s)return;
- const d=ls.get('bs:d:'+user(),[]).filter(x=>!(x.id===a.id&&x.index===i&&(x.ep||0)===(ep||0)));d.unshift({id:a.id,index:i,ep:ep||0,res:s.res});ls.set('bs:d:'+user(),d);
+ if(DLB)return toast('Masih ada unduhan yang berjalan.');
  const name=(a.title+(ep?' Ep '+ep:'')+' '+(s.res||'video')+'.mp4').replace(/[^\w .-]/g,'');
- try{const r=await fetch(s.url);if(!r.ok)throw 0;const u=URL.createObjectURL(await r.blob()),l=document.createElement('a');l.href=u;l.download=name;l.click();URL.revokeObjectURL(u);toast('Unduhan dimulai')}
- catch{const l=document.createElement('a');l.href=s.url;l.target='_blank';l.rel='noopener';l.click();toast('Link video dibuka. Gunakan menu browser untuk mengunduh.')}
+ const save=()=>{const d=ls.get('bs:d:'+user(),[]).filter(x=>!(x.id===a.id&&x.index===i&&(x.ep||0)===(ep||0)));d.unshift({id:a.id,index:i,ep:ep||0,res:s.res});ls.set('bs:d:'+user(),d)};
+ DLB=1;toast('Menyiapkan unduhan '+(s.res||'')+'…');
+ try{
+  const r=await fetch(s.url);if(!r.ok)throw 0;
+  const tot=+r.headers.get('content-length')||0,parts=[];let got=0,last=0;
+  if(r.body&&r.body.getReader){
+   const rd=r.body.getReader();
+   for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;
+    if(Date.now()-last>600){last=Date.now();toast('Mengunduh '+(tot?Math.round(got/tot*100)+'%':(got/1048576|0)+' MB'))}}
+  }else parts.push(await r.blob());
+  const u=URL.createObjectURL(new Blob(parts,{type:'video/mp4'})),l=document.createElement('a');
+  l.href=u;l.download=name;document.body.append(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);
+  save();toast('Unduhan selesai: '+name)
+ }catch{
+  // CDN memblokir fetch (CORS): serahkan ke download manager bawaan browser, tanpa dialog salin link.
+  try{
+   const l=document.createElement('a');l.href=s.url;l.download=name;l.target='_blank';l.rel='noopener';
+   document.body.append(l);l.click();l.remove();
+   save();toast('Unduhan dimulai lewat browser. Jika video malah terbuka, ketuk ⋮ lalu Download.')
+  }catch{window.open(s.url,'_blank','noopener')}
+  }finally{DLB=0}
 }
 
 /* ===== nobar (PeerJS) ===== */
@@ -1665,6 +1694,7 @@ function filmModal(id,pre){
 <div class="seg" id="mcat" data-v="${cat0}">${CATS.map(c=>`<button type="button" data-v="${c[0]}" class="${cat0===c[0]?'on':''}">${c[1]}</button>`).join('')}</div>
 <p class="mu" style="font-size:13px;margin:10px 0 4px">Genre / Kategori</p>
 <div class="gg" id="mgen" style="max-height:140px;overflow:auto;padding:2px 0">${gChips()}</div>
+<details class="cdd" id="cdd"><summary>Tempel banyak link CDN<span>otomatis deteksi episode &amp; resolusi</span></summary><div class="xb"><textarea class="in" id="cdbl" rows="6" placeholder="Tempel banyak link CDN di sini, satu per baris…" style="resize:vertical;font-size:12px;line-height:1.4"></textarea><p class="mu" id="cdbs" style="font-size:12px">Hasilnya ditambahkan ke form di bawah. Tekan Simpan untuk menyimpan.</p><button type="button" class="b2" id="cdba">Tambahkan ke form</button></div></details>
 ${inner}
 <div class="btns mb"><button class="b2" id="mc">Batal</button>${f?'<button class="b2" id="mx" style="color:#fca5a5">Hapus</button>':''}<button class="b2 on" id="ms">Simpan</button></div></div>`;
  document.body.append(d);
@@ -1679,6 +1709,36 @@ ${inner}
   const no=Math.max(0,...[...d.querySelectorAll('.xe')].map(x=>+x.dataset.no))+1;
   $('#xl').insertAdjacentHTML('beforeend',xeH({no,title:'Episode '+no,thumb:'',sources:[{res:'720p',url:''}]},1));
   $('#xl').lastElementChild.scrollIntoView({block:'center'})};
+ $('#cdba').onclick=()=>{
+  const P=cdnParse($('#cdbl').value);if(!P.length)return toast('Tempel minimal satu link https://');
+  const g=cdnGroup(P);let add=0,skip=0;
+  const has=(box,res)=>[...box.querySelectorAll('.row')].some(r=>r.querySelector('.r').value===res&&r.querySelector('.u').value.trim());
+  const put=(box,src)=>{
+   for(const q of src){
+    if(has(box,q.res)){skip++;continue}
+    const empty=[...box.querySelectorAll('.row')].find(r=>!r.querySelector('.u').value.trim());
+    if(empty){empty.querySelector('.u').value=q.url;empty.querySelector('.r').value=q.res}
+    else box.insertAdjacentHTML('beforeend',rowH(q.res,q.url));
+    add++
+   }
+  };
+  if(ser){
+   if(!g.eps.length)return toast('Nomor episode tidak terdeteksi dari link.');
+   const xl=$('#xl');
+   for(const e of g.eps){
+    let x=[...xl.querySelectorAll('.xe')].find(z=>+z.dataset.no===e.no);
+    if(!x){xl.insertAdjacentHTML('beforeend',xeH({no:e.no,title:'Episode '+e.no,thumb:'',sources:[]}));x=xl.lastElementChild;x.querySelector('.xs').innerHTML=''}
+    put(x.querySelector('.xs'),e.sources)
+   }
+   [...xl.querySelectorAll('.xe')].sort((p1,p2)=>p1.dataset.no-p2.dataset.no).forEach(x=>xl.append(x))
+  }else{
+   if(g.eps.length>=2)return toast('Link ini berisi banyak episode. Pakai "Tambah via link CDN" di Panel admin untuk serial.');
+   put($('#mr'),g.sources)
+  }
+  $('#cdbl').value='';
+  $('#cdbs').textContent=`${add} link ditambahkan`+(skip?`, ${skip} dilewati (resolusi sudah ada)`:'')+(g.noEp&&ser?`, ${g.noEp} tanpa nomor episode`:'')+'. Tekan Simpan.';
+  toast(add+' link ditambahkan ke form')
+ };
  $('#mc').onclick=()=>d.remove();
  const dx=$('#mx');
  if(dx)dx.onclick=async()=>{
@@ -1922,7 +1982,7 @@ function cdnModal(){
   const sn=P.find(x=>x.season)?.season;if(sn&&!q('#cds').value&&q('#cdmode').dataset.v==='serial')q('#cds').value=sn;
   const rs=[...new Set(P.map(x=>x.res))].sort((a,b)=>resNum(a)-resNum(b)).join(', ');
   q('#cdsum').textContent=q('#cdmode').dataset.v==='serial'
-   ?`${P.length} link · ${g.eps.length} episode (${g.eps.length?g.eps[0].no+'–'+g.eps[g.eps.length-1].no:'-'}) · resolusi: ${rs}`+(g.noEp?` · ${g.noEp} link tanpa nomor episode dilewati`:'')
+   ?`${P.length} link · ${g.eps.length} episode (${g.eps.length?g.eps[0].no+'–'+g.eps[g.eps.length-1].no:'-'}) · resolusi: ${rs}`+(g.noEp?` · ${g.noEp} link tanpa nomor episode dilewati`:'')+(()=>{const have=new Set(g.eps.map(e=>e.no)),mx=g.eps.length?g.eps[g.eps.length-1].no:0,miss=[];for(let i=g.eps[0]?g.eps[0].no:1;i<=mx;i++)if(!have.has(i))miss.push(i);if(!miss.length)return '';const r=[];for(let i=0;i<miss.length;){let j=i;while(j+1<miss.length&&miss[j+1]===miss[j]+1)j++;r.push(j>i?miss[i]+'–'+miss[j]:''+miss[i]);i=j+1}return ` · ${miss.length} episode tidak ada di link yang ditempel: `+r.join(', ')})()
    :`${P.length} link · ${g.sources.length} resolusi: ${rs}`
  };
  const showSel=()=>{
