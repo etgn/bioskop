@@ -851,7 +851,7 @@ function adminStats(){
  const p=$('#adp');if(p){p.hidden=!np;p.textContent=np}
 }
 function tabFilm(){
- $('#adb').innerHTML=`<div class="apn"><h3>Tambah &amp; impor</h3><div class="agrid"><button class="aact" data-edit="">${ic('plus',22)}Tambah film</button><button class="aact" id="ij">${ic('dl',22)}Impor JSON film</button><button class="aact" id="is">${ic('menu',22)}Impor banyak episode</button><button class="aact" id="agc">${ic('tag',22)}Kategori otomatis</button></div><input type="file" id="sf" accept=".json,application/json" multiple hidden><input type="file" id="jf" accept=".json,application/json" multiple hidden><select class="in" id="ic"><option value="">Kategori impor baru: otomatis</option>${CATS.map(c=>`<option value="${c[0]}">Impor sebagai ${c[1]}</option>`).join('')}</select><p class="mu" style="font-size:12px">Film baru yang ditambahkan atau diimpor otomatis diberi kategori dari TMDB.</p></div><div class="apn"><h3>Daftar judul</h3><input class="in" id="aq" placeholder="Cari film untuk diedit…"><div class="list" id="al"></div><div id="am"></div></div>`;
+ $('#adb').innerHTML=`<div class="apn"><h3>Tambah &amp; impor</h3><div class="agrid"><button class="aact" data-edit="">${ic('plus',22)}Tambah film</button><button class="aact" id="ij">${ic('dl',22)}Impor JSON film</button><button class="aact" id="is">${ic('menu',22)}Impor banyak episode</button><button class="aact" id="cdnb">${ic('plus',22)}Tambah via link CDN</button><button class="aact" id="agc">${ic('tag',22)}Kategori otomatis</button></div><input type="file" id="sf" accept=".json,application/json" multiple hidden><input type="file" id="jf" accept=".json,application/json" multiple hidden><select class="in" id="ic"><option value="">Kategori impor baru: otomatis</option>${CATS.map(c=>`<option value="${c[0]}">Impor sebagai ${c[1]}</option>`).join('')}</select><p class="mu" style="font-size:12px">Film baru yang ditambahkan atau diimpor otomatis diberi kategori dari TMDB.</p></div><div class="apn"><h3>Daftar judul</h3><input class="in" id="aq" placeholder="Cari film untuk diedit…"><div class="list" id="al"></div><div id="am"></div></div>`;
  $('#agc').onclick=()=>{AT='cat';adminTab('cat')};
  $('#aq').oninput=()=>{AFN=20;adminList()};AFN=20;adminList()
 }
@@ -1863,6 +1863,163 @@ async function importSeries(inp){
  loadCatalog();
 }
 
+/* ===== tambah film/anime lewat banyak link CDN + TMDB (admin) ===== */
+const RQ=s=>{const m=s.match(/(2160|1440|1080|720|480|360)p/i);return m?m[1]+'p':/(^|[^a-z0-9])4k(?![a-z0-9])/i.test(s)?'4K':''};
+function cdnParse(text){
+ const urls=[...new Set(String(text).match(/https?:\/\/[^\s"'<>]+/gi)||[])].filter(u=>/^https:\/\//i.test(u));
+ return urls.map(url=>{
+  let path;try{path=decodeURIComponent(new URL(url).pathname)}catch{path=url}
+  const segs=path.split('/').filter(Boolean),raw=(segs.pop()||'').replace(/\.[a-z0-9]{2,4}$/i,''),dir=segs.slice(-2).join(' '),last=segs[segs.length-1]||'';
+  const res=RQ(raw)||RQ(dir)||'720p';
+  let season=0,ep=null,f=raw,m=f.match(/s(\d{1,2})[\s._-]?e(\d{1,3})/i);
+  if(m){season=+m[1];ep=+m[2]}
+  else{
+   const sm=f.match(/(^|[^a-z0-9])s(\d{1,2})(?![a-z0-9])/i);if(sm)season=+sm[2];
+   f=f.replace(/(^|[^a-z0-9])s\d{1,2}(?![a-z0-9])/ig,'$1 ').replace(/(2160|1440|1080|720|480|360)p/ig,' ').replace(/[xh]\.?26[45]/ig,' ').replace(/(\d)v\d(?![a-z0-9])/ig,'$1');
+   const e=f.match(/(?:^|[^a-z])(?:eps?|episode)[\s._-]*(\d{1,3})(?!\d)/i)||f.match(/(^|\D)(\d{1,3})(?!\d)/);
+   if(e)ep=+e[e.length-1];
+   if(ep===null){const dm=last.match(/(?:^|[^a-z0-9])(?:eps?|episode)?[\s._-]*(\d{1,3})\s*$/i);if(dm)ep=+dm[1]}
+  }
+  return{url,res,ep,season}
+ })
+}
+function cdnGroup(P){
+ const eps=new Map(),film=new Map();let noEp=0;
+ for(const x of P){
+  if(!film.has(x.res))film.set(x.res,x.url);
+  if(x.ep===null){noEp++;continue}
+  let e=eps.get(x.ep);if(!e)eps.set(x.ep,e=new Map());
+  if(!e.has(x.res))e.set(x.res,x.url)
+ }
+ const mk=m=>[...m].map(([res,url])=>({res,url})).sort((a,b)=>resNum(a.res)-resNum(b.res));
+ return{eps:[...eps].sort((a,b)=>a[0]-b[0]).map(([no,m])=>({no,sources:mk(m)})),sources:mk(film),noEp}
+}
+function cdnModal(){
+ if(!isAdmin())return;
+ const d=document.createElement('div');d.className='md';
+ let sel=null,res=[],seq=0,tm=0,touched=false;
+ d.innerHTML=`<div><h2 style="margin:0">Tambah via link CDN</h2>
+<p class="mu" style="font-size:13px">1) Ketik nama lalu pilih dari TMDB (poster, genre, jenis otomatis). 2) Tempel semua link CDN sekaligus, satu link per baris.</p>
+<input class="in" id="cdn" placeholder="Nama film / anime…" autocomplete="off">
+<div class="list" id="cdr"></div>
+<div class="hi" id="cdsel" hidden></div>
+<input class="in" id="cdt" placeholder="Judul yang disimpan (otomatis dari TMDB, bisa diubah)">
+<p class="mu" style="font-size:13px;margin:4px 0 -4px">Jenis</p>
+<div class="seg" id="cdcat" data-v="anime">${CATS.map(c=>`<button type="button" data-v="${c[0]}" class="${c[0]==='anime'?'on':''}">${c[1]}</button>`).join('')}</div>
+<p class="mu" style="font-size:13px;margin:4px 0 -4px">Format</p>
+<div class="seg" id="cdmode" data-v="serial"><button type="button" data-v="serial" class="on">Serial (banyak episode)</button><button type="button" data-v="film">Film (1 video)</button></div>
+<input class="in" id="cds" type="number" min="1" max="50" placeholder="Season (opsional, mis. 2)">
+<textarea class="in" id="cdl" rows="8" placeholder="Tempel semua link CDN di sini…" style="resize:vertical;font-size:12px;line-height:1.4"></textarea>
+<p class="mu" id="cdsum" style="font-size:13px">Belum ada link.</p>
+<div class="btns mb"><button class="b2" id="cdc">Batal</button><button class="b2 on" id="cdv">Simpan</button></div></div>`;
+ document.body.append(d);
+ const q=x=>d.querySelector(x),setSeg=(id,v)=>{const m=q(id);m.dataset.v=v;m.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===v))};
+ const sum=()=>{
+  const P=cdnParse(q('#cdl').value);
+  if(!P.length){q('#cdsum').textContent='Belum ada link.';return}
+  const g=cdnGroup(P);
+  if(!touched&&!sel){setSeg('#cdmode',g.eps.length>=2?'serial':'film')}
+  const sn=P.find(x=>x.season)?.season;if(sn&&!q('#cds').value&&q('#cdmode').dataset.v==='serial')q('#cds').value=sn;
+  const rs=[...new Set(P.map(x=>x.res))].sort((a,b)=>resNum(a)-resNum(b)).join(', ');
+  q('#cdsum').textContent=q('#cdmode').dataset.v==='serial'
+   ?`${P.length} link · ${g.eps.length} episode (${g.eps.length?g.eps[0].no+'–'+g.eps[g.eps.length-1].no:'-'}) · resolusi: ${rs}`+(g.noEp?` · ${g.noEp} link tanpa nomor episode dilewati`:'')
+   :`${P.length} link · ${g.sources.length} resolusi: ${rs}`
+ };
+ const showSel=()=>{
+  const x=sel,t=x.title||x.name,y=(x.release_date||x.first_air_date||'').slice(0,4);
+  q('#cdsel').hidden=false;
+  q('#cdsel').innerHTML=`<div class="po s" style="--h:200">${x.poster_path?`<img src="https://image.tmdb.org/t/p/w185${esc(x.poster_path)}" alt="">`:''}</div><div class="hm"><b>${esc(t)}${y?' ('+y+')':''}</b><small>${x.media_type==='tv'?'Serial':'Film'}${x.vote_average?' · ★ '+x.vote_average.toFixed(1):''} · dari TMDB</small></div><button type="button" class="b2" id="cdx">Ganti</button>`
+ };
+ const pick=i=>{
+  sel=res[i];touched=false;q('#cdr').innerHTML='';
+  q('#cdt').value=sel.title||sel.name||'';
+  setSeg('#cdcat',guessCat(sel));
+  setSeg('#cdmode',sel.media_type==='tv'?'serial':'film');touched=true;
+  showSel();sum()
+ };
+ const search=async v=>{
+  const my=++seq,box=q('#cdr');
+  if(v.length<2){box.innerHTML='';return}
+  box.innerHTML='<p class="mu">Mencari di TMDB…</p>';
+  try{
+   const r=await tfetch(`https://api.themoviedb.org/3/search/multi?api_key=${TMDB_KEY}&language=id-ID&include_adult=false&query=${encodeURIComponent(v)}`);
+   if(my!==seq)return;
+   res=(r.results||[]).filter(x=>x.media_type==='movie'||x.media_type==='tv').slice(0,6);
+   box.innerHTML=res.map((x,i)=>{const t=x.title||x.name,y=(x.release_date||x.first_air_date||'').slice(0,4);
+    return`<div class="hi"><div class="po s" style="--h:200">${x.poster_path?`<img src="https://image.tmdb.org/t/p/w185${esc(x.poster_path)}" alt="">`:''}</div><div class="hm"><b>${esc(t)}${y?' ('+y+')':''}</b><small>${x.media_type==='tv'?'Serial':'Film'}${x.vote_average?' · ★ '+x.vote_average.toFixed(1):''}</small></div><button type="button" class="b2" data-pick="${i}">Pilih</button></div>`}).join('')||'<p class="mu">Tidak ada hasil di TMDB. Judul tetap bisa diisi manual di bawah.</p>'
+  }catch{if(my===seq)box.innerHTML='<p class="mu">Pencarian TMDB gagal. Judul tetap bisa diisi manual.</p>'}
+ };
+ q('#cdn').oninput=e=>{clearTimeout(tm);const v=e.target.value.trim();tm=setTimeout(()=>search(v),450)};
+ q('#cdl').oninput=sum;
+ d.onclick=e=>{const t=e.target;
+  const pk=t.closest('[data-pick]');if(pk)return pick(+pk.dataset.pick);
+  if(t.id==='cdx'){sel=null;q('#cdsel').hidden=true;q('#cdn').focus();return}
+  if(t.dataset.v&&t.closest('#cdcat'))setSeg('#cdcat',t.dataset.v);
+  else if(t.dataset.v&&t.closest('#cdmode')){setSeg('#cdmode',t.dataset.v);touched=true;sum()}
+ };
+ q('#cdc').onclick=()=>d.remove();
+ q('#cdv').onclick=async()=>{
+  const btn=q('#cdv'),name=q('#cdt').value.trim()||q('#cdn').value.trim();
+  if(!name)return toast('Isi nama film/anime dulu.');
+  const P=cdnParse(q('#cdl').value);if(!P.length)return toast('Tempel minimal satu link https://');
+  const serial=q('#cdmode').dataset.v==='serial',cat=q('#cdcat').dataset.v,g=cdnGroup(P);
+  const season=serial?(+q('#cds').value||0):0;
+  let title=name;if(season>=2&&!/\b(season|musim)\s*\d/i.test(title))title+=' Season '+season;
+  const genres=sel?gNames(sel.genre_ids||[]):[];
+  let episodes=[],sources=[];
+  if(serial){
+   if(!g.eps.length)return toast('Nomor episode tidak terdeteksi dari link. Pilih format Film atau cek nama file.');
+   episodes=g.eps.map(e=>({no:e.no,title:'Episode '+e.no,thumb:'',sources:e.sources}))
+  }else{
+   if(!g.sources.length)return toast('Tidak ada link yang valid.');
+   sources=g.sources
+  }
+  btn.disabled=true;btn.textContent='Menyimpan…';
+  let sd=null;
+  if(sel&&sel.media_type==='tv'){
+   try{sd=await tfetch(`https://api.themoviedb.org/3/tv/${sel.id}/season/${season||1}?api_key=${TMDB_KEY}&language=id-ID`)}catch{}
+   if(serial&&sd&&Array.isArray(sd.episodes))episodes.forEach(e=>{
+    const z=sd.episodes.find(x=>x.episode_number===e.no);if(!z)return;
+    if(z.name&&!/^(episode|eps?)\s*\d+$/i.test(z.name.trim()))e.title=z.name.trim();
+    if(z.still_path)e.thumb='https://image.tmdb.org/t/p/w300'+z.still_path
+   })
+  }
+  const ex=catalog.find(c=>c.title.toLowerCase()===title.toLowerCase());
+  let ok=false,msg='';
+  try{
+   if(ex){
+    if(isS(ex)!==serial){btn.disabled=false;btn.textContent='Simpan';return toast('Judul ini sudah ada sebagai '+(isS(ex)?'serial':'film')+'. Ganti format atau judul.')}
+    const patch={};
+    if(ex.genres==null&&genres.length)patch.genres=genres;
+    if(serial){
+     const cu=(ex.episodes||[]).map(e=>({...e,sources:[...e.sources]}));let add=0,upd=0;
+     for(const e of episodes){const o=cu.find(z=>z.no===e.no);
+      if(!o){cu.push(e);add++}
+      else{let c=false;e.sources.forEach(q2=>{if(!o.sources.some(y=>y.res===q2.res)){o.sources.push(q2);c=true}});if(!o.thumb&&e.thumb){o.thumb=e.thumb;c=true}if(c)upd++}}
+     cu.sort((a,b)=>a.no-b.no);patch.episodes=cu;msg=`${add} episode baru, ${upd} diperbarui`
+    }else{
+     const src=[...ex.sources];let add=0;sources.forEach(s2=>{if(!src.some(y=>y.res===s2.res)){src.push(s2);add++}});
+     patch.sources=src;msg=add+' resolusi ditambahkan'
+    }
+    ok=await arpc('admin_film_save',{fid:ex.id,d:patch})
+   }else{
+    ok=await arpc('admin_film_save',{fid:null,d:{title,category:cat,genres,sources,episodes}});
+    msg=serial?`${episodes.length} episode ditambahkan`:'film ditambahkan'
+   }
+  }catch{ok=false}
+  btn.disabled=false;btn.textContent='Simpan';
+  if(!ok)return;
+  // poster, rating, sinopsis langsung dari pilihan TMDB (tanpa tebak-tebakan judul)
+  if(sel&&(sel.poster_path||sd?.poster_path)){
+   const pp=(sd&&sd.poster_path)||sel.poster_path;
+   ls.set('bs:t2:'+(serial?'s:':'m:')+title.toLowerCase(),{p:'https://image.tmdb.org/t/p/w500'+pp,r:sel.vote_average||0,y:(sel.first_air_date||sel.release_date||'').slice(0,4),o:sel.overview||'',id:sel.id,k:sel.media_type,g:sel.genre_ids||[]});
+   mc.clear()
+  }
+  d.remove();toast(`"${title}": ${msg}`);loadCatalog()
+ };
+ setTimeout(()=>q('#cdn').focus(),50)
+}
+
 /* ===== kategori (genre) dari TMDB ===== */
 const GM={28:'Aksi',12:'Petualangan',16:'Animasi',35:'Komedi',80:'Kriminal',99:'Dokumenter',18:'Drama',10751:'Keluarga',14:'Fantasi',36:'Sejarah',27:'Horor',10402:'Musik',9648:'Misteri',10749:'Romantis',878:'Fiksi Ilmiah',10770:'Film TV',53:'Tegang',10752:'Perang',37:'Barat'};
 const GTV={10759:['Aksi','Petualangan'],10762:['Anak-anak'],10763:['Berita'],10764:['Reality'],10765:['Fiksi Ilmiah','Fantasi'],10766:['Sinetron'],10767:['Talk Show'],10768:['Perang']};
@@ -1971,7 +2128,8 @@ document.addEventListener('click',e=>{
  const ea=e.target.closest('[data-ep]');if(ea&&room&&!room.host){e.preventDefault();toast('Hanya host yang bisa ganti episode.')}
  const ed=e.target.closest('[data-edit]');if(ed&&isAdmin())filmModal(ed.dataset.edit);
  if(e.target.closest('#ij')&&isAdmin())$('#jf').click();
- if(e.target.closest('#is')&&isAdmin())$('#sf').click()
+ if(e.target.closest('#is')&&isAdmin())$('#sf').click();
+ if(e.target.closest('#cdnb')&&isAdmin())cdnModal()
 });
 addEventListener('hashchange',()=>{const m=location.hash.match(/room=([A-Za-z0-9]+)/);if(m&&user())return joinRoom(m[1].toUpperCase());render()});
 addEventListener('pagehide',saveNow);
