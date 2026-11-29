@@ -742,7 +742,7 @@ ${E?epNav(a,E):''}<h2>Pilih resolusi</h2><div class="eps">${list.map((s,i)=>`<a 
   if(!isAdmin())return['<p class="mu">Halaman tidak ditemukan.</p>'];
   return[`<a class="back" href="#/more">${ic('back',20)}Lainnya</a><div class="adm"><div class="ahero"><div class="ahi">${ic('shield',26)}</div><div><h2>Panel admin</h2><small>Kelola film, kategori, request, dan pengguna</small></div></div><div class="ast" id="ast"></div><div class="atabs" id="adt">${[['online','Online','users'],['film','Film','play'],['poster','Poster','sun'],['cat','Kategori','tag'],['req','Request','plus'],['ban','Blokir','shield'],['exp','Ekspor','dl'],['pw','Sandi','key']].map(t=>`<button type="button" data-t="${t[0]}">${ic(t[2],18)}${t[1]}${t[0]==='cat'?'<span class="n" id="adn" hidden></span>':t[0]==='poster'?'<span class="n" id="adp" hidden></span>':''}</button>`).join('')}</div><div id="adb"></div></div>`,adminInit]}
  if(p==='more')return[`<h2>Akun</h2><div class="hi"><div class="av${avCl(MYAV)}" id="avb" style="width:60px;height:60px;cursor:pointer;margin:14px;${avSt(MYAV,30)}">${avIn(MYAV,user())}</div><div class="hm"><b>${esc(user())}</b><small>${isAdmin()?'Admin':'Pengguna'} · ketuk foto untuk ganti avatar &amp; bingkai</small></div></div>
- <div class="list mt"><a class="hi" href="#/history">${ic('clock')} Riwayat tontonan</a><a class="hi" href="#/downloads">${ic('dl')} Unduhan</a><a class="hi" href="#/request">${ic('plus')} Request film / anime / donghua</a>${isAdmin()?`<a class="hi" href="#/admin">${ic('shield')} Panel admin</a>`:''}</div>${isAdmin()?`<h2 id="rqh">Request masuk</h2><div class="list" id="rqs"></div>`:''}${themePanel()}<button class="b2 mt" id="lo">Keluar</button>`,()=>{$('#avb').onclick=avatarModal;if(isAdmin())homeReq();themeInit();
+ <div class="list mt"><a class="hi" href="#/history">${ic('clock')} Riwayat tontonan</a><a class="hi" href="#/downloads">${ic('dl')} Unduhan</a><a class="hi" href="#/request">${ic('plus')} Request film / anime / donghua</a>${isAdmin()?`<a class="hi" href="#/admin">${ic('shield')} Panel admin</a><a class=\"hi\" href=\"#\" id=\"dlset\">${ic('dl')} Pengaturan proxy unduhan</a>`:''}</div>${isAdmin()?`<h2 id="rqh">Request masuk</h2><div class="list" id="rqs"></div>`:''}${themePanel()}<button class="b2 mt" id="lo">Keluar</button>`,()=>{$('#avb').onclick=avatarModal;if(isAdmin()){homeReq();$('#dlset').onclick=e=>{e.preventDefault();dlProxyModal()}}themeInit();
   $('#lo').onclick=()=>{killMini(true);saveNow();leaveRoom();cur=null;hist=[];ls.set('bs:s',null);ls.set('bs:at','');ls.set('bs:tk','');loadTheme();loadProfile();render()}}];
  return['<p class="mu">Halaman tidak ditemukan.</p>']
 }
@@ -1309,6 +1309,17 @@ function dlPick(a,ep){
  document.body.append(d);
  d.onclick=e=>{const t=e.target;if(t===d||t.closest('#dlx'))return d.remove();const b=t.closest('[data-i]');if(b){d.remove();download(a,+b.dataset.i,ep)}}
 }
+function dlProxyModal(){
+ const d=document.createElement('div');d.className='md';
+ d.innerHTML=`<div><h2 style="margin:0">Proxy unduhan</h2><p class="mu" style="font-size:13px">Supaya tombol Unduh langsung mengunduh (tanpa membuka pemutar), deploy kode Worker di Cloudflare (gratis): Workers &amp; Pages, Create, Hello World, Edit code, tempel, Deploy. Lalu tempel URL worker di bawah.</p><button type="button" class="b2" id="pwc">Salin kode Worker</button><input class="in" id="pwu" placeholder="https://dl.akunmu.workers.dev" value="${esc(ls.get('bs:dlp','')||DL_PROXY)}" autocomplete="off"><div class="btns mb"><button type="button" class="b2" id="pwx">Tutup</button><button type="button" class="b2 on" id="pws">Simpan</button></div></div>`;
+ document.body.append(d);
+ d.onclick=e=>{const t=e.target;if(t===d||t.closest('#pwx'))return d.remove();
+  if(t.closest('#pwc')){const c=document.getElementById('dlw').textContent.trim();(navigator.clipboard?navigator.clipboard.writeText(c):Promise.reject()).then(()=>toast('Kode Worker disalin'),()=>toast('Gagal menyalin kode'))}
+  if(t.closest('#pws')){const v=d.querySelector('#pwu').value.trim();if(v&&!/^https:\/\//i.test(v))return toast('URL harus diawali https://');ls.set('bs:dlp',v);toast(v?'Proxy unduhan disimpan':'Proxy dimatikan');d.remove()}}
+}
+/* Isi dengan URL Cloudflare Worker kamu (atau isi lewat Lainnya > Pengaturan proxy unduhan), contoh: 'https://dl.namakamu.workers.dev'.
+   Kosong = pakai cara lama (fetch, lalu buka link video jika diblokir CDN). */
+const DL_PROXY='';
 let DLB=0;
 async function download(a,i,ep){
  if(i<0)return dlPick(a,ep);
@@ -1316,6 +1327,13 @@ async function download(a,i,ep){
  if(DLB)return toast('Masih ada unduhan yang berjalan.');
  const name=(a.title+(ep?' Ep '+ep:'')+' '+(s.res||'video')+'.mp4').replace(/[^\w .-]/g,'');
  const save=()=>{const d=ls.get('bs:d:'+user(),[]).filter(x=>!(x.id===a.id&&x.index===i&&(x.ep||0)===(ep||0)));d.unshift({id:a.id,index:i,ep:ep||0,res:s.res});ls.set('bs:d:'+user(),d)};
+ const DLP=(ls.get('bs:dlp','')||DL_PROXY).trim();
+ if(DLP){
+  // Proxy menambahkan Content-Disposition: attachment, jadi Chrome langsung mengunduh (tanpa membuka pemutar, tanpa memuat file ke RAM).
+  const l=document.createElement('a');l.href=DLP.replace(/\/$/,'')+'/?url='+encodeURIComponent(s.url)+'&name='+encodeURIComponent(name);
+  l.rel='noopener';document.body.append(l);l.click();l.remove();
+  save();return toast('Unduhan dimulai. Cek notifikasi / menu Download browser.')
+ }
  DLB=1;toast('Menyiapkan unduhan '+(s.res||'')+'…');
  try{
   const r=await fetch(s.url);if(!r.ok)throw 0;
@@ -2209,6 +2227,39 @@ addEventListener('keydown',e=>{
 });
 loadTheme();loadProfile();
 loadCatalog().then(()=>{const m=location.hash.match(/room=([A-Za-z0-9]+)/);if(m&&user())joinRoom(m[1].toUpperCase());else if(user())resumeHost()});
+</script>
+<script type="text/plain" id="dlw">
+// Cloudflare Worker: proxy unduhan supaya browser langsung MENGUNDUH file (bukan membuka pemutar).
+const ALLOW_HOSTS = [/(^|\.)nanimeid\.xyz$/i]; // tambah domain CDN lain di sini kalau perlu
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+  'Access-Control-Allow-Headers': 'Range, If-Range',
+  'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges, Content-Disposition',
+};
+
+export default {
+  async fetch(req) {
+    if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
+    const u = new URL(req.url);
+    let target;
+    try { target = new URL(u.searchParams.get('url') || ''); } catch { return new Response('url tidak valid', { status: 400, headers: CORS }); }
+    if (target.protocol !== 'https:' || !ALLOW_HOSTS.some(r => r.test(target.hostname)))
+      return new Response('host tidak diizinkan', { status: 403, headers: CORS });
+
+    const name = (u.searchParams.get('name') || decodeURIComponent(target.pathname.split('/').pop() || 'video.mp4')).replace(/[\r\n"]/g, '');
+    const h = new Headers();
+    for (const k of ['range', 'if-range']) if (req.headers.get(k)) h.set(k, req.headers.get(k));
+
+    const r = await fetch(target.toString(), { method: req.method === 'HEAD' ? 'HEAD' : 'GET', headers: h });
+    const out = new Headers(r.headers);
+    out.delete('set-cookie');
+    out.set('Content-Disposition', `attachment; filename="${name.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`);
+    for (const [k, v] of Object.entries(CORS)) out.set(k, v);
+    return new Response(r.body, { status: r.status, headers: out });
+  },
+};
 </script>
 </body>
 </html>
